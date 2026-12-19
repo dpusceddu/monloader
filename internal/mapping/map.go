@@ -701,6 +701,18 @@ type postCommentary struct {
 // A translation with no original leads: monbooru shows the translation
 // under the commentary, so an empty commentary would hide it.
 func commentaryFor(family string, meta map[string]any) postCommentary {
+	// FANBOX supplies plain text for image posts and flattened article
+	// blocks (including links) for articles. Only its legacy body is HTML.
+	switch kwdict.String(meta, "category") {
+	case "pixiv":
+		return postCommentary{Body: joinLines(rawText(kwdict.String(meta, "title")), captionText(kwdict.String(meta, "caption")))}
+	case "fanbox":
+		body := cmp.Or(rawText(kwdict.String(meta, "content")), rawText(kwdict.String(meta, "text")))
+		if body == "" {
+			body = captionText(kwdict.String(meta, "html"))
+		}
+		return postCommentary{Body: joinLines(rawText(kwdict.String(meta, "title")), body)}
+	}
 	var c postCommentary
 	switch family {
 	case FamilyDanbooru:
@@ -718,6 +730,23 @@ func commentaryFor(family string, meta map[string]any) postCommentary {
 		c.Body, c.BodyDText = plainText(desc), rawText(desc)
 	}
 	return c
+}
+
+var captionLink = regexp.MustCompile(`(?is)<a\s+[^<>]*?\bhref=["'](https?://[^"'<>\s]+)["'][^<>]*>(.*?)</a>`)
+var captionParagraph = regexp.MustCompile(`(?i)</(?:p|div)\s*>`)
+
+// Keep the destination when a link's visible text is just a label.
+func captionText(s string) string {
+	s = captionLink.ReplaceAllStringFunc(s, func(link string) string {
+		m := captionLink.FindStringSubmatch(link)
+		if m[1] == m[2] || m[2] == "" {
+			return m[1]
+		}
+		return m[2] + " (" + m[1] + ")"
+	})
+	s = captionParagraph.ReplaceAllString(s, "\n\n")
+	s = brRe.ReplaceAllString(s, "\n")
+	return rawText(html.UnescapeString(tagRe.ReplaceAllString(s, "")))
 }
 
 func joinCommentary(title, desc string) (plain, raw string) {

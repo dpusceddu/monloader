@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/monbooru/monloader/internal/config"
 	"github.com/monbooru/monloader/internal/gdl"
@@ -26,6 +27,7 @@ import (
 	"github.com/monbooru/monloader/internal/outcome"
 	"github.com/monbooru/monloader/internal/ptr"
 	"github.com/monbooru/monloader/internal/queue"
+	"github.com/monbooru/monloader/internal/shared/contract"
 	"github.com/monbooru/monloader/internal/shared/fsx"
 	"github.com/monbooru/monloader/internal/shared/logx"
 	"github.com/monbooru/monloader/internal/similarity"
@@ -1043,13 +1045,13 @@ func (p *Processor) processCBZ(ctx context.Context, job *queue.Job, itemIdx int,
 	}
 
 	dest := filepath.Join(workDir, "bundle.cbz")
-	if err := buildCBZFile(pages, dest); err != nil {
+	meta, warnings := p.aggregatePool(downloaded, sourceURL, bundleName, p.folder(job), p.extras(job))
+	if err := buildCBZFile(pages, dest, meta.Commentary); err != nil {
 		failItem(job, itemIdx, outcome.ErrCodeMappingFailed, err.Error())
 		return
 	}
 	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = queue.ItemDownloaded })
 
-	meta, warnings := p.aggregatePool(downloaded, sourceURL, bundleName, p.folder(job), p.extras(job))
 	job.UpdateItem(itemIdx, func(it *queue.Item) { it.Status = queue.ItemUploaded })
 	res, err := p.client.PushImageFile(ctx, dest, meta, gallery)
 	if err != nil {
@@ -1069,11 +1071,17 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	tagSet := map[string]bool{}
 	var withheld, warnings []string
 	strictest := ""
-	site, category := "", ""
-	for _, d := range downloaded {
+	site, category, commentary := "", "", ""
+	for i, d := range downloaded {
 		pf := p.mapper.Map(d.Meta)
 		site = pf.Source
 		category = kwdict.String(d.Meta, "category")
+		// Only keep commentary shared by every page of the work.
+		if i == 0 {
+			commentary = pf.Commentary
+		} else if commentary != pf.Commentary {
+			commentary = ""
+		}
 		strictest = mapping.Stricter(strictest, pf.Rating)
 		withheld = append(withheld, pf.WithheldTags...)
 		warnings = append(warnings, pf.UnknownTargets...)
@@ -1092,7 +1100,7 @@ func (p *Processor) aggregatePool(downloaded []gdl.Downloaded, poolURL, poolName
 	withheld = slices.Compact(withheld)
 	slices.Sort(warnings)
 	warnings = slices.Compact(warnings)
-	bundle := p.withExtras(mapping.PushFields{PostFields: monbooru.PostFields{Tags: tags, Source: site}, Rating: strictest, Via: mapping.Via}, extras, category)
+	bundle := p.withExtras(mapping.PushFields{PostFields: monbooru.PostFields{Tags: tags, Source: site, Commentary: commentary}, Rating: strictest, Via: mapping.Via}, extras, category)
 
 	name := cmp.Or(poolName, "pool")
 	// No Collection: monbooru ingests a cbz as one manga, not a
@@ -1226,7 +1234,7 @@ func failItem(job *queue.Job, i int, code, msg string) {
 }
 
 // pages must already be in reading order.
-func buildCBZFile(pages []string, dest string) (err error) {
+func buildCBZFile(pages []string, dest, commentary string) (err error) {
 	f, err := os.Create(dest)
 	if err != nil {
 		return err
@@ -1254,6 +1262,17 @@ func buildCBZFile(pages []string, dest string) (err error) {
 		_, err = io.Copy(fw, src)
 		src.Close()
 		if err != nil {
+			return err
+		}
+	}
+	// The upload API truncates long commentary. Keep the complete text
+	// in the archive without changing ordinary image-only CBZs.
+	if utf8.RuneCountInString(commentary) > contract.MaxCommentary {
+		w, err := zw.Create("commentary.txt")
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, commentary); err != nil {
 			return err
 		}
 	}

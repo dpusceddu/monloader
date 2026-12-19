@@ -2416,7 +2416,7 @@ func TestBuildCBZFilePadsPastThreeDigits(t *testing.T) {
 		pages[i] = p
 	}
 	dest := filepath.Join(dir, "book.cbz")
-	if err := buildCBZFile(pages, dest); err != nil {
+	if err := buildCBZFile(pages, dest, ""); err != nil {
 		t.Fatalf("buildCBZFile: %v", err)
 	}
 
@@ -2943,5 +2943,42 @@ func TestPipelineRecordsWhatWasSentAndHeld(t *testing.T) {
 	}
 	if heldTags([]string{"meta:highres"}, nil)[0] != "meta:highres (held by your rules)" {
 		t.Error("a withheld tag should read as held by the rules")
+	}
+}
+
+func TestBundleCommentary(t *testing.T) {
+	mapper, err := mapping.New(config.NewProvider(config.Default()), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Processor{mapper: mapper}
+	page := func(text string) gdl.Downloaded {
+		return gdl.Downloaded{Meta: map[string]any{"category": "fanbox", "content": text}}
+	}
+	body := strings.Repeat("絵", 10001)
+	meta, _ := p.aggregatePool([]gdl.Downloaded{page(body), page(body)}, "", "", "", mapping.Extras{})
+	if meta.Commentary != body {
+		t.Fatal("expected the shared commentary once")
+	}
+	dest := filepath.Join(t.TempDir(), "long.cbz")
+	if err := buildCBZFile(nil, dest, meta.Commentary); err != nil {
+		t.Fatal(err)
+	}
+	z, err := zip.OpenReader(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer z.Close()
+	f, err := z.Open("commentary.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got, err := io.ReadAll(f); err != nil || string(got) != body {
+		t.Fatal("missing full text")
+	}
+	meta, _ = p.aggregatePool([]gdl.Downloaded{page("a"), page("b")}, "", "", "", mapping.Extras{Commentary: "fallback"})
+	if meta.Commentary != "fallback" {
+		t.Fatal("mixed posts should keep the sender's commentary")
 	}
 }

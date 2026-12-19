@@ -1743,3 +1743,22 @@ func TestASitesDropCategoriesWithholdOnItsSiteOnly(t *testing.T) {
 		t.Errorf("rules = %+v, want the category kept for all sites and dropped on e621 only", rules)
 	}
 }
+
+func TestArtworkCommentary(t *testing.T) {
+	m := newMapper(t, nil)
+	for _, tc := range []struct {
+		meta map[string]any
+		want string
+	}{
+		{map[string]any{"category": "pixiv", "title": "春", "caption": `絵<br/><a href="https://example.org/?a=1&amp;b=2">詳細</a>`}, "春\n\n絵\n詳細 (https://example.org/?a=1&b=2)"},
+		{map[string]any{"category": "pixiv", "title": "Title only"}, "Title only"},
+		{map[string]any{"category": "fanbox", "text": "a < b > c\r\n続き"}, "a < b > c\n続き"},
+		{map[string]any{"category": "fanbox", "title": "作品", "content": "記事\nhttps://example.org", "text": "excerpt"}, "作品\n\n記事\nhttps://example.org"},
+		{map[string]any{"category": "fanbox", "html": "<p>One</p><p>Two</p>"}, "One\n\nTwo"},
+		{map[string]any{"category": "other", "title": "Ignore", "caption": "Ignore"}, ""},
+	} {
+		if got := m.Map(tc.meta).Commentary; got != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.meta, got, tc.want)
+		}
+	}
+}
