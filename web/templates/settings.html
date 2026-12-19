@@ -95,6 +95,13 @@
         {{template "field" (dict "ID" "dl-sleep" "Label" "Delay between requests (s)" "Name" "sleep_request"
           "Value" (draft .Draft "sleep_request" .Cfg.GalleryDL.SleepRequest)
           "Hint" (printf "Default %v" .Defaults.GalleryDL.SleepRequest))}}
+        <div class="field"><label>Multi-image posts</label>
+          <select name="multi_image">
+            <option value="separate"{{if eq (draft .Draft "multi_image" .Cfg.Downloader.MultiImage) "separate"}} selected{{end}}>Separate images</option>
+            <option value="cbz"{{if eq (draft .Draft "multi_image" .Cfg.Downloader.MultiImage) "cbz"}} selected{{end}}>One CBZ per post</option>
+          </select>
+          <span class="field-hint">Only complete posts with numbered images can be bundled.</span>
+        </div>
         {{template "field" (dict "ID" "dl-max-items" "Label" "Max posts per search" "Name" "max_items_per_job"
           "Value" (draft .Draft "max_items_per_job" .Cfg.Downloader.MaxItemsPerJob)
           "Hint" (printf "A pool or a manga gallery always comes whole (default %v)" .Defaults.Downloader.MaxItemsPerJob))}}

@@ -548,7 +548,11 @@ func (p *Processor) fetch(ctx context.Context, job, snap *queue.Job, from listin
 	if stopped {
 		reached = lastEntry(entries) + 1
 	}
-	p.processItems(ctx, job, entries, blacklisted, gallery, snap.URL, snap.PageURL, dlErr, reached)
+	var bundles map[int][]gdl.Downloaded
+	if dlErr == nil && listErr == nil {
+		bundles = p.postBundles(job, resolved, entries, blacklisted)
+	}
+	p.processItems(ctx, job, entries, blacklisted, gallery, snap.URL, snap.PageURL, dlErr, reached, bundles)
 	if ctx.Err() == nil {
 		if cut := cutShort(listErr, dlErr, entries, blacklisted, reached); cut != nil {
 			listed := snap.Offset + len(entries)
@@ -760,21 +764,35 @@ func (p *Processor) rangeFrom(snap *queue.Job, skip int) (string, int) {
 	return strconv.Itoa(skip+1) + "-" + strconv.Itoa(skip+limit), limit
 }
 
-func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int) {
+func (p *Processor) processItems(ctx context.Context, job *queue.Job, entries []*gdl.Downloaded, blacklisted map[int]string, gallery, submittedURL, pageURL string, dlErr error, reached int, bundles map[int][]gdl.Downloaded) {
 	folder, extras := p.folder(job), p.extras(job)
-	for i, d := range entries {
+	for raw, i := 0, 0; raw < len(entries); raw, i = raw+max(1, len(bundles[raw])), i+1 {
+		d := entries[raw]
 		if ctx.Err() != nil {
 			return // the worker marks the remaining pending items canceled
 		}
+		if pages := bundles[raw]; len(pages) > 0 {
+			path := d.Path + ".cbz"
+			if err := buildCBZFile(orderedPages(pages), path); err != nil {
+				failItem(job, i, outcome.ErrCodeMappingFailed, err.Error())
+				continue
+			}
+			id := kwdict.ID(d.Meta)
+			name := fsx.SanitizeFilename(cmp.Or(poolName(pages), id))
+			meta, warnings := p.aggregatePool(pages, p.itemURL(d.Meta, submittedURL, pageURL), name, folder, extras)
+			meta.PostID = id
+			p.pushOne(ctx, job, i, path, meta, gallery, warnings)
+			continue
+		}
 		// Landed anyway: the listing moved between the two passes.
-		if _, out := blacklisted[i]; out {
+		if _, out := blacklisted[raw]; out {
 			if d != nil && written(*d) {
 				removeScratch(d.Path)
 			}
 			continue
 		}
 		if d == nil {
-			if i >= reached {
+			if raw >= reached {
 				skipItem(job, i, outcome.SkippedArchive, "") // a catch-up stop never got here
 				continue
 			}
@@ -1184,6 +1202,8 @@ var errWatchManga = &outcome.CodedError{Code: outcome.ErrCodeUnsupportedURL, Msg
 func (p *Processor) archiveMode(snap *queue.Job, resolved []gdl.Item, site string, cbz, deep bool) gdl.Archive {
 	switch {
 	case snap.Force || cbz:
+		return gdl.ArchiveBypass
+	case snap.Watch == 0 && !deep && snap.Offset == 0 && numberedPost(resolved) && p.cfg.Current().BundlePosts(site):
 		return gdl.ArchiveBypass
 	case snap.Watch == 0 && len(resolved) == 1:
 		return gdl.ArchiveBypass

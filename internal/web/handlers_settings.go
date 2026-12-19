@@ -392,9 +392,12 @@ func (f *formEdits) apply(c *config.Config) {
 	}
 }
 
+func validMultiImage(v string) bool { return v == "separate" || v == "cbz" }
+
 func (s *Server) saveDownloader(w http.ResponseWriter, r *http.Request) {
 	f := formEdits{r: r}
 	f.int("concurrency", "parallel downloads", 1, func(c *config.Config, n int) { c.Downloader.Concurrency = n })
+	f.text("multi_image", "unknown multi-image post format", validMultiImage, func(c *config.Config, v string) { c.Downloader.MultiImage = v })
 	f.int("max_items_per_job", "max posts per search", 1, func(c *config.Config, n int) { c.Downloader.MaxItemsPerJob = n })
 	// Zero is valid here: keep history until the ring evicts it.
 	f.int("history_retention_days", "clear finished jobs after (days)", 0, func(c *config.Config, n int) { c.Downloader.HistoryRetentionDays = n })

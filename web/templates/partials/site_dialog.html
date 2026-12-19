@@ -28,6 +28,14 @@
       <input type="text" id="sd-gallery" name="gallery" value="{{.Gallery}}">
       {{end}}
     </div>
+    <div class="field"><label>Multi-image posts</label>
+      <select name="multi_image">
+        <option value="">Use download settings</option>
+        <option value="separate"{{if eq .MultiImage "separate"}} selected{{end}}>Separate images</option>
+        <option value="cbz"{{if eq .MultiImage "cbz"}} selected{{end}}>One CBZ per post</option>
+      </select>
+      <span class="field-hint">Only complete posts with numbered images can be bundled.</span>
+    </div>
     {{template "webui/folder_picker" (.FolderPicker.WithValue .Folder)}}
     <div class="field"><label>Source label</label>
       <input type="text" name="label" value="{{.Label}}" placeholder="(blank = the site name)">

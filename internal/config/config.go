@@ -120,10 +120,19 @@ func loopbackURL(raw string) bool {
 	return err == nil && u.Host != "" && desktop.IsLoopbackAddr(u.Host)
 }
 
+// An empty site preference inherits the downloader setting.
+func (cfg *Config) BundlePosts(site string) bool {
+	if s := cfg.FindSite(site); s != nil && s.MultiImage != "" {
+		return s.MultiImage == "cbz"
+	}
+	return cfg.Downloader.MultiImage == "cbz"
+}
+
 type DownloaderConfig struct {
 	Concurrency    int    `toml:"concurrency"`
 	MaxItemsPerJob int    `toml:"max_items_per_job"`
 	DefaultFolder  string `toml:"default_folder"`
+	MultiImage     string `toml:"multi_image,omitempty"`
 	// 0 keeps a job until the ring's bound evicts it.
 	HistoryRetentionDays int `toml:"history_retention_days"`
 	// For a job that imported everything with no window left to fetch; 0
@@ -281,7 +290,8 @@ type Site struct {
 	UserID   string `toml:"user_id"`
 	Gallery  string `toml:"gallery"`
 	// Under the gallery; empty falls back to [downloader].default_folder.
-	Folder string `toml:"folder,omitempty"`
+	Folder     string `toml:"folder,omitempty"`
+	MultiImage string `toml:"multi_image,omitempty"`
 	// Stamped as the source on this site's pushes; empty keeps the category.
 	Label   string `toml:"label,omitempty"`
 	Cookies string `toml:"cookies"`

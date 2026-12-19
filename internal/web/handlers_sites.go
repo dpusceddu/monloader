@@ -171,6 +171,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 		data["UserID"] = site.UserID
 		data["Gallery"] = site.Gallery
 		data["Folder"] = site.Folder
+		data["MultiImage"] = site.MultiImage
 		data["Label"] = site.Label
 		data["Cookies"] = site.Cookies
 		data["UserAgent"] = site.Agent
@@ -198,7 +199,7 @@ func (s *Server) siteDialogData(r *http.Request, name string) map[string]any {
 			data["Profile"], _ = profileFromForm(r)
 		}
 		for field, key := range map[string]string{
-			"gallery": "Gallery", "folder": "Folder", "label": "Label", "username": "Username",
+			"multi_image": "MultiImage", "gallery": "Gallery", "folder": "Folder", "label": "Label", "username": "Username",
 			"user_id": "UserID", "cookies": "Cookies", "options": "OptionsPrivate",
 			"cookies_paste": "CookiesPaste", "profile_options": "OptionsPublic",
 			"user_agent": "UserAgent",
@@ -468,6 +469,11 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		s.refuseSiteSave(w, r, name, "sd-auth-panel", "pasted cookies are not a Netscape cookies.txt export")
 		return
 	}
+	multi := r.FormValue("multi_image")
+	if multi != "" && !validMultiImage(multi) {
+		s.refuseSiteSave(w, r, name, "sd-monbooru", "unknown multi-image post format")
+		return
+	}
 	// monbooru refuses an absolute folder or a .. segment, which would
 	// fail every push.
 	folder := strings.TrimSpace(r.FormValue("folder"))
@@ -519,6 +525,9 @@ func (s *Server) saveSite(w http.ResponseWriter, r *http.Request) {
 		}
 		if r.Form.Has("gallery") {
 			site.Gallery = strings.TrimSpace(r.FormValue("gallery"))
+		}
+		if r.Form.Has("multi_image") {
+			site.MultiImage = multi
 		}
 		if r.Form.Has("folder") {
 			site.Folder = folder
