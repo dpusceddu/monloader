@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -564,6 +565,24 @@ func (m *Mapper) eachTag(category string, profile Profile, meta map[string]any, 
 				key, sub = ns, rest
 			}
 			m.fileTag(category, profile, "tags", key, base, sub, visit, dropped)
+		}
+	}
+
+	// Pixiv and FANBOX keep the creator outside the work's flat tag list.
+	// Keep the account ID searchable even after a display name change.
+	if category == "pixiv" || category == "fanbox" {
+		nameField, idField := "user[name]", "user[id]"
+		if category == "fanbox" {
+			idField = "user[userId]"
+			if strings.TrimSpace(kwdict.Path(meta, nameField)) == "" {
+				nameField = "creatorId"
+			}
+		}
+		if name := strings.TrimSpace(kwdict.Path(meta, nameField)); name != "" {
+			m.fileTag(category, profile, nameField, "artist", "artist", name, visit, dropped)
+		}
+		if id, err := strconv.ParseUint(kwdict.Path(meta, idField), 10, 64); err == nil && id > 0 {
+			m.fileTag(category, profile, idField, "meta", "meta", fmt.Sprintf("pixiv_user_%d", id), visit, dropped)
 		}
 	}
 

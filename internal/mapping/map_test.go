@@ -603,6 +603,27 @@ func TestDefaultRatingOnlyForAdultSites(t *testing.T) {
 	}
 }
 
+func TestCreatorTags(t *testing.T) {
+	m := newMapper(t, nil)
+	for _, tc := range []struct {
+		site string
+		user map[string]any
+		want []string
+	}{
+		{"pixiv", map[string]any{"name": "絵 Artist", "id": float64(42)}, []string{"artist:絵_artist", "meta:pixiv_user_42"}},
+		{"fanbox", map[string]any{"name": "絵 Artist", "userId": "42"}, []string{"artist:絵_artist", "meta:pixiv_user_42"}},
+		{"fanbox", nil, []string{"artist:handle"}},
+		{"pixiv", map[string]any{"id": "invalid"}, nil},
+		{"other", map[string]any{"name": "Uploader", "id": "42"}, nil},
+	} {
+		pf := m.Map(map[string]any{"category": tc.site, "user": tc.user, "id": "99", "creatorId": "handle", "tags": []any{"art"}})
+		want := append([]string{"art"}, tc.want...)
+		if !reflect.DeepEqual(pf.Tags, want) {
+			t.Errorf("%s: got %v, want %v", tc.site, pf.Tags, want)
+		}
+	}
+}
+
 func TestBookmarkTagsDoNotReplaceAWorksTags(t *testing.T) {
 	pf := newMapper(t, nil).Map(map[string]any{
 		"category": "pixiv", "id": float64(1),
